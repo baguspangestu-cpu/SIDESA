@@ -4,13 +4,23 @@ const path = require('path');
 const crypto = require('crypto');
 
 const PORT = Number(process.env.PORT || 8080);
+const IS_VERCEL = !!process.env.VERCEL;
 const ROOT_DIR = __dirname;
 const DATA_DIR = path.join(ROOT_DIR, 'data');
-const STORAGE_DIR = path.join(ROOT_DIR, 'storage', 'uploads');
+const STORAGE_DIR = IS_VERCEL ? path.join('/tmp', 'storage', 'uploads') : path.join(ROOT_DIR, 'storage', 'uploads');
 const DB_PATH = path.join(DATA_DIR, 'sidesa-db.json');
+const TMP_DB_PATH = path.join('/tmp', 'sidesa-db.json');
 
-fs.mkdirSync(DATA_DIR, { recursive: true });
-fs.mkdirSync(STORAGE_DIR, { recursive: true });
+try {
+  if (!IS_VERCEL) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.mkdirSync(STORAGE_DIR, { recursive: true });
+  } else {
+    fs.mkdirSync(path.join('/tmp', 'storage', 'uploads'), { recursive: true });
+  }
+} catch (e) {
+  // Read-only filesystem in serverless environments
+}
 
 function hashPassword(password, salt = '') {
   if (!salt) salt = crypto.randomBytes(16).toString('hex');
@@ -38,20 +48,38 @@ function romanMonth(m) {
   return ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'][m] || 'XI';
 }
 
+let cachedDb = null;
+
 function loadDb() {
-  if (!fs.existsSync(DB_PATH)) {
-    throw new Error('Database belum tersedia. Jalankan server.ps1 atau buat data/sidesa-db.json terlebih dahulu.');
+  if (cachedDb) return cachedDb;
+  let targetPath = DB_PATH;
+  if (IS_VERCEL && fs.existsSync(TMP_DB_PATH)) {
+    targetPath = TMP_DB_PATH;
   }
-  let raw = fs.readFileSync(DB_PATH, 'utf8');
+  if (!fs.existsSync(targetPath)) {
+    if (fs.existsSync(DB_PATH)) {
+      targetPath = DB_PATH;
+    } else {
+      throw new Error('Database belum tersedia.');
+    }
+  }
+  let raw = fs.readFileSync(targetPath, 'utf8');
   if (raw.charCodeAt(0) === 0xFEFF) {
     raw = raw.slice(1);
   }
-  return JSON.parse(raw);
+  cachedDb = JSON.parse(raw);
+  return cachedDb;
 }
 
 function saveDb(db) {
+  cachedDb = db;
   db.lastUpdated = new Date().toISOString();
-  fs.writeFileSync(DB_PATH, JSON.stringify(db, null, 2), 'utf8');
+  try {
+    const targetPath = IS_VERCEL ? TMP_DB_PATH : DB_PATH;
+    fs.writeFileSync(targetPath, JSON.stringify(db, null, 2), 'utf8');
+  } catch (e) {
+    console.warn('Database write bypassed on serverless:', e.message);
+  }
 }
 
 function sanitizeUser(u) {
@@ -170,7 +198,7 @@ const MIME = {
   '.pdf': 'application/pdf'
 };
 
-const server = http.createServer(async (req, res) => {
+async function requestHandler(req, res) {
   try {
     const urlObj = new URL(req.url, `http://localhost:${PORT}`);
     const pathname = urlObj.pathname;
@@ -498,13 +526,18 @@ const server = http.createServer(async (req, res) => {
   } catch (err) {
     sendErr(res, 500, err.message);
   }
-});
+}
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`==========================================================`);
-  console.log(`  SIDESA Web Server berjalan di:`);
-  console.log(`  - Local:          http://localhost:${PORT}/`);
-  console.log(`  - Portal Warga:   http://localhost:${PORT}/index.html`);
-  console.log(`  - Portal Petugas: http://localhost:${PORT}/petugas.html`);
-  console.log(`==========================================================`);
-});
+if (require.main === module) {
+  const server = http.createServer(requestHandler);
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`==========================================================`);
+    console.log(`  SIDESA Web Server berjalan di:`);
+    console.log(`  - Local:          http://localhost:${PORT}/`);
+    console.log(`  - Portal Warga:   http://localhost:${PORT}/index.html`);
+    console.log(`  - Portal Petugas: http://localhost:${PORT}/petugas.html`);
+    console.log(`==========================================================`);
+  });
+}
+
+module.exports = requestHandler;
