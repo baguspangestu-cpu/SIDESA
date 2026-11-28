@@ -1,4 +1,4 @@
-﻿param(
+param(
     [int]$Port = 8080
 )
 
@@ -282,7 +282,8 @@ function Load-Db {
 function Save-Db($db) {
     $db.lastUpdated = Get-UtcNowIso
     $json = $db | ConvertTo-Json -Depth 15
-    [System.IO.File]::WriteAllText($DbPath, $json, [System.Text.Encoding]::UTF8)
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText($DbPath, $json, $utf8NoBom)
 }
 
 function To-Array($val) {

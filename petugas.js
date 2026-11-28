@@ -61,6 +61,7 @@
   function renderWorkspaceShell() {
     const loginScreen = document.getElementById('staff-login-screen');
     const workspace = document.getElementById('staff-workspace');
+    if (!loginScreen || !workspace) return;
     const u = state.currentUser;
 
     if (!u || u.role === 'warga') {
@@ -75,14 +76,19 @@
     loginScreen.classList.add('hidden');
     workspace.classList.remove('hidden');
 
-    document.getElementById('staff-user-name').textContent = u.name;
-    document.getElementById('staff-user-role').textContent = ROLE_LABELS[u.role] || u.role;
-    document.getElementById('staff-conn-badge').textContent = state.serverOnline ? 'Server Lokal Aktif' : 'Mode Simulasi Browser';
+    const nameEl = document.getElementById('staff-user-name');
+    if (nameEl) nameEl.textContent = u.name;
+    const roleEl = document.getElementById('staff-user-role');
+    if (roleEl) roleEl.textContent = ROLE_LABELS[u.role] || u.role;
+    const badgeEl = document.getElementById('staff-conn-badge');
+    if (badgeEl) badgeEl.textContent = state.serverOnline ? 'Server Lokal Aktif' : 'Mode Simulasi Browser';
 
     const unread = (state.notifications || []).filter(n => !n.isRead).length;
     const nBadge = document.getElementById('staff-notif-count');
-    nBadge.textContent = String(unread);
-    nBadge.classList.toggle('hidden', unread === 0);
+    if (nBadge) {
+      nBadge.textContent = String(unread);
+      nBadge.classList.toggle('hidden', unread === 0);
+    }
 
     const allowed = MENU_ITEMS.filter(m => m.roles.includes(u.role));
     if (!allowed.some(m => m.id === staffState.tab)) {
@@ -90,18 +96,20 @@
     }
 
     const nav = document.getElementById('staff-nav');
-    nav.innerHTML = allowed.map(m => {
-      const cnt = getBadgeCount(m.id);
-      return `
-        <button class="side-btn ${staffState.tab === m.id ? 'active' : ''}" onclick="SIDESA_STAFF.switchTab('${m.id}')">
-          <span class="side-btn-left">
-            <span class="material-symbols-outlined">${m.icon}</span>
-            <span>${escapeHtml(m.label)}</span>
-          </span>
-          ${cnt !== null ? `<span class="side-count">${cnt}</span>` : ''}
-        </button>
-      `;
-    }).join('');
+    if (nav) {
+      nav.innerHTML = allowed.map(m => {
+        const cnt = getBadgeCount(m.id);
+        return `
+          <button class="side-btn ${staffState.tab === m.id ? 'active' : ''}" onclick="SIDESA_STAFF.switchTab('${m.id}')">
+            <span class="side-btn-left">
+              <span class="material-symbols-outlined">${m.icon}</span>
+              <span>${escapeHtml(m.label)}</span>
+            </span>
+            ${cnt !== null ? `<span class="side-count">${cnt}</span>` : ''}
+          </button>
+        `;
+      }).join('');
+    }
 
     renderCurrentTab();
   }
@@ -112,8 +120,10 @@
   }
 
   function setPageHeader(title, sub) {
-    document.getElementById('staff-page-title').textContent = title;
-    document.getElementById('staff-page-sub').textContent = sub;
+    const titleEl = document.getElementById('staff-page-title');
+    const subEl = document.getElementById('staff-page-sub');
+    if (titleEl) titleEl.textContent = title;
+    if (subEl) subEl.textContent = sub;
   }
 
   function renderCurrentTab() {

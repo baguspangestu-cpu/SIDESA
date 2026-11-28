@@ -12,7 +12,22 @@
 - `manifest.json` & `sw.js` — Konfigurasi Progressive Web App (PWA).
 - `PRD_SIDESA.md` & `SIDESA.md` — Dokumen spesifikasi produk dan rancangan awal.
 
-## 2. Cara Menjalankan Server Lokal (Windows PowerShell)
+## 2. Cara Menjalankan Aplikasi SIDESA
+
+### Cara Termudah (1-Klik di Windows):
+Cukup klik ganda (double-click) file **`jalankan.bat`** atau **`start.bat`**. 
+Script akan otomatis menjalankan server lokal dan membuka browser ke halaman utama SIDESA (`http://localhost:8080/index.html`).
+
+### Menggunakan Node.js:
+Jalankan perintah:
+```bash
+npm start
+```
+Lalu buka di browser:
+- Portal Warga: `http://localhost:8080/index.html`
+- Portal Petugas: `http://localhost:8080/petugas.html`
+
+### Menggunakan Windows PowerShell:
 Jalankan perintah berikut di folder proyek:
 ```powershell
 powershell -ExecutionPolicy Bypass -File server.ps1
@@ -21,10 +36,8 @@ Lalu buka di browser:
 - Portal Warga: `http://localhost:8080/index.html`
 - Portal Petugas & Kepala Desa: `http://localhost:8080/petugas.html`
 
-Atau jika menggunakan Node.js:
-```bash
-npm start
-```
+### Tanpa Server (Mode Offline Langsung di Browser):
+Anda juga dapat langsung membuka file `index.html` atau `petugas.html` secara langsung di browser (klik ganda). Aplikasi telah dilengkapi fallback data demo offline otomatis.
 
 ## 3. Akun Demo Pengujian (Password: `sidesa123`)
 | Peran | Email | Hak Akses Utama |

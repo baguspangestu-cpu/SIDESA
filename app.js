@@ -214,21 +214,49 @@
     };
   }
 
+  const _memoryStore = {};
+  function safeStorageGet(key) {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        return window.localStorage.getItem(key);
+      }
+    } catch {}
+    return _memoryStore[key] || null;
+  }
+  function safeStorageSet(key, val) {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem(key, String(val));
+      }
+    } catch {}
+    _memoryStore[key] = String(val);
+  }
+  function safeStorageRemove(key) {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.removeItem(key);
+      }
+    } catch {}
+    delete _memoryStore[key];
+  }
+
   function getLocalDb() {
-    const raw = localStorage.getItem(LOCAL_DB_KEY);
-    if (raw) return JSON.parse(raw);
+    try {
+      const raw = safeStorageGet(LOCAL_DB_KEY);
+      if (raw) return JSON.parse(raw);
+    } catch {}
     const seed = createFallbackSeed();
-    localStorage.setItem(LOCAL_DB_KEY, JSON.stringify(seed));
+    safeStorageSet(LOCAL_DB_KEY, JSON.stringify(seed));
     return seed;
   }
 
   function saveLocalDb(db) {
-    localStorage.setItem(LOCAL_DB_KEY, JSON.stringify(db));
+    safeStorageSet(LOCAL_DB_KEY, JSON.stringify(db));
   }
 
   const state = {
     serverOnline: false,
-    token: localStorage.getItem(TOKEN_KEY) || '',
+    token: safeStorageGet(TOKEN_KEY) || '',
     villageConfig: {},
     letterTypes: [],
     stats: {},
@@ -247,14 +275,30 @@
   };
 
   async function api(path, options = {}) {
+    const isHttp = typeof window !== 'undefined' && (window.location.protocol === 'http:' || window.location.protocol === 'https:');
+    const base = isHttp ? '' : 'http://localhost:8080';
+    const targetUrl = path.startsWith('http') ? path : (base + path);
+
     const headers = Object.assign({ 'Content-Type': 'application/json' }, options.headers || {});
     if (state.token) headers['Authorization'] = `Bearer ${state.token}`;
-    const res = await fetch(path, Object.assign({}, options, { headers }));
-    const data = await res.json();
-    if (!res.ok || data.ok === false) {
-      throw new Error(data.error || `Permintaan gagal (${res.status})`);
+
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), 3500) : null;
+
+    try {
+      const fetchOpts = Object.assign({}, options, { headers });
+      if (controller) fetchOpts.signal = controller.signal;
+      const res = await fetch(targetUrl, fetchOpts);
+      if (timeoutId) clearTimeout(timeoutId);
+      const data = await res.json();
+      if (!res.ok || data.ok === false) {
+        throw new Error(data.error || `Permintaan gagal (${res.status})`);
+      }
+      return data;
+    } catch (err) {
+      if (timeoutId) clearTimeout(timeoutId);
+      throw err;
     }
-    return data;
   }
 
   async function bootstrap() {
@@ -274,28 +318,28 @@
     } catch {
       state.serverOnline = false;
       const db = getLocalDb();
-      state.villageConfig = db.villageConfig;
-      state.letterTypes = db.letterTypes;
-      const uid = localStorage.getItem('sidesa_local_uid');
-      state.currentUser = uid ? db.users.find(u => u.id === uid) || null : null;
+      state.villageConfig = db.villageConfig || {};
+      state.letterTypes = db.letterTypes || [];
+      const uid = safeStorageGet('sidesa_local_uid');
+      state.currentUser = uid ? (db.users || []).find(u => u.id === uid) || null : null;
       state.stats = {
-        totalRequests: db.requests.length,
-        completedLetters: db.letters.filter(l => l.status === 'Selesai').length,
-        inProgress: db.requests.filter(r => !['Selesai', 'Ditolak'].includes(r.status)).length,
-        activeLetterTypes: db.letterTypes.filter(t => t.isActive).length
+        totalRequests: (db.requests || []).length,
+        completedLetters: (db.letters || []).filter(l => l.status === 'Selesai').length,
+        inProgress: (db.requests || []).filter(r => !['Selesai', 'Ditolak'].includes(r.status)).length,
+        activeLetterTypes: (db.letterTypes || []).filter(t => t.isActive).length
       };
       if (state.currentUser) {
         if (state.currentUser.role === 'warga') {
-          state.requests = db.requests.filter(r => r.userId === state.currentUser.id);
+          state.requests = (db.requests || []).filter(r => r.userId === state.currentUser.id);
           const ids = new Set(state.requests.map(r => r.id));
-          state.letters = db.letters.filter(l => ids.has(l.requestId) && l.status === 'Selesai');
-          state.residents = db.residents.filter(r => r.id === state.currentUser.residentId);
+          state.letters = (db.letters || []).filter(l => ids.has(l.requestId) && l.status === 'Selesai');
+          state.residents = (db.residents || []).filter(r => r.id === state.currentUser.residentId);
         } else {
-          state.requests = db.requests;
-          state.letters = db.letters;
-          state.residents = db.residents;
-          state.users = db.users;
-          state.activityLogs = db.activityLogs;
+          state.requests = db.requests || [];
+          state.letters = db.letters || [];
+          state.residents = db.residents || [];
+          state.users = db.users || [];
+          state.activityLogs = db.activityLogs || [];
         }
         state.notifications = (db.notifications || []).filter(n => n.userId === state.currentUser.id);
       }
@@ -377,7 +421,14 @@
     const box = document.getElementById('modal-box');
     if (!root || !box) return;
     box.className = large ? 'modal-card modal-lg' : 'modal-card';
-    box.innerHTML = html;
+    box.innerHTML = `
+      <div style="position:relative;">
+        <button type="button" onclick="SIDESA_APP.closeModal()" aria-label="Tutup" style="position:absolute;top:-4px;right:-4px;background:var(--surface-alt);border:1px solid var(--border);border-radius:50%;width:32px;height:32px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--text-muted);z-index:10;">
+          <span class="material-symbols-outlined" style="font-size:18px;">close</span>
+        </button>
+        ${html}
+      </div>
+    `;
     root.classList.remove('hidden');
   }
 
@@ -456,9 +507,13 @@
   }
 
   function renderHome() {
-    document.getElementById('stat-completed').textContent = state.stats.completedLetters ?? 0;
-    document.getElementById('stat-progress').textContent = state.stats.inProgress ?? 0;
-    document.getElementById('stat-types').textContent = state.stats.activeLetterTypes ?? state.letterTypes.length;
+    const statCompleted = document.getElementById('stat-completed');
+    if (!statCompleted) return;
+    statCompleted.textContent = state.stats.completedLetters ?? 0;
+    const statProgress = document.getElementById('stat-progress');
+    if (statProgress) statProgress.textContent = state.stats.inProgress ?? 0;
+    const statTypes = document.getElementById('stat-types');
+    if (statTypes) statTypes.textContent = state.stats.activeLetterTypes ?? state.letterTypes.length;
 
     const cfg = state.villageConfig || {};
     if (document.getElementById('info-village-name')) {
@@ -774,9 +829,13 @@
       </div>
     `;
 
-    const q = (document.getElementById('status-search').value || '').trim().toLowerCase();
-    const sf = document.getElementById('status-filter').value;
+    const searchEl = document.getElementById('status-search');
+    const filterEl = document.getElementById('status-filter');
     const list = document.getElementById('citizen-requests-list');
+    if (!list) return;
+
+    const q = (searchEl ? searchEl.value || '' : '').trim().toLowerCase();
+    const sf = filterEl ? filterEl.value : 'Semua';
 
     const filtered = state.requests.filter(r => {
       const mQ = !q || r.registrationNumber.toLowerCase().includes(q) || r.letterTypeName.toLowerCase().includes(q);
@@ -1137,12 +1196,12 @@
       if (state.serverOnline) {
         const res = await api('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
         state.token = res.token;
-        localStorage.setItem(TOKEN_KEY, res.token);
+        safeStorageSet(TOKEN_KEY, res.token);
       } else {
         const db = getLocalDb();
         const u = db.users.find(x => x.email.toLowerCase() === email.trim().toLowerCase());
         if (!u) throw new Error('Akun tidak ditemukan.');
-        localStorage.setItem('sidesa_local_uid', u.id);
+        safeStorageSet('sidesa_local_uid', u.id);
       }
       closeModal();
       await bootstrap();
@@ -1150,7 +1209,9 @@
         window.location.href = 'petugas.html';
         return;
       }
-      renderAll();
+      if (document.getElementById('view-home')) {
+        renderAll();
+      }
       showToast(`Selamat datang, ${state.currentUser.name}!`, 'success');
     } catch (err) {
       showToast(err.message, 'error');
@@ -1162,17 +1223,19 @@
       if (state.serverOnline) {
         const res = await api('/api/auth/register', { method: 'POST', body: JSON.stringify(payload) });
         state.token = res.token;
-        localStorage.setItem(TOKEN_KEY, res.token);
+        safeStorageSet(TOKEN_KEY, res.token);
       } else {
         const db = getLocalDb();
         const uid = 'usr-' + Date.now();
         db.users.push({ id: uid, name: payload.name, email: payload.email, phone: payload.phone, role: 'warga', status: 'active', residentId: null, nikVerified: false });
-        localStorage.setItem('sidesa_local_uid', uid);
+        safeStorageSet('sidesa_local_uid', uid);
         saveLocalDb(db);
       }
       closeModal();
       await bootstrap();
-      renderAll();
+      if (document.getElementById('view-home')) {
+        renderAll();
+      }
       showToast('Registrasi berhasil. Selamat datang di SIDESA!', 'success');
     } catch (err) {
       showToast(err.message, 'error');
@@ -1190,11 +1253,13 @@
       }
     } catch {}
     state.token = '';
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem('sidesa_local_uid');
+    safeStorageRemove(TOKEN_KEY);
+    safeStorageRemove('sidesa_local_uid');
     closeModal();
     await bootstrap();
-    renderAll();
+    if (document.getElementById('view-home')) {
+      renderAll();
+    }
     showToast('Anda telah keluar dari sistem.', 'info');
   }
 
@@ -1308,6 +1373,7 @@
   }
 
   function renderAll() {
+    if (!document.getElementById('view-home')) return;
     renderTopbarAuth();
     renderHome();
     if (state.activeTab === 'apply') renderWizard();

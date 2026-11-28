@@ -42,7 +42,11 @@ function loadDb() {
   if (!fs.existsSync(DB_PATH)) {
     throw new Error('Database belum tersedia. Jalankan server.ps1 atau buat data/sidesa-db.json terlebih dahulu.');
   }
-  return JSON.parse(fs.readFileSync(DB_PATH, 'utf8'));
+  let raw = fs.readFileSync(DB_PATH, 'utf8');
+  if (raw.charCodeAt(0) === 0xFEFF) {
+    raw = raw.slice(1);
+  }
+  return JSON.parse(raw);
 }
 
 function saveDb(db) {
@@ -113,7 +117,13 @@ function readJson(req) {
 
 function sendJson(res, status, data) {
   const body = JSON.stringify(data);
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization'
+  });
   res.end(body);
 }
 
@@ -165,6 +175,15 @@ const server = http.createServer(async (req, res) => {
     const urlObj = new URL(req.url, `http://localhost:${PORT}`);
     const pathname = urlObj.pathname;
     const method = req.method.toUpperCase();
+
+    if (method === 'OPTIONS') {
+      res.writeHead(204, {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization'
+      });
+      return res.end();
+    }
 
     if (pathname.startsWith('/api/')) {
       const db = loadDb();
@@ -459,7 +478,9 @@ const server = http.createServer(async (req, res) => {
       return sendErr(res, 404, 'Endpoint tidak ditemukan pada server.js.');
     }
 
-    const rel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
+    let rel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
+    if (rel === 'petugas') rel = 'petugas.html';
+    if (rel === 'index') rel = 'index.html';
     if (rel.startsWith('data') || rel.startsWith('storage') || rel.includes('..')) {
       res.writeHead(403);
       return res.end('Forbidden');
@@ -469,13 +490,21 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(404);
       return res.end('Not Found');
     }
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(filePath).toLowerCase()] || 'application/octet-stream' });
+    res.writeHead(200, {
+      'Content-Type': MIME[path.extname(filePath).toLowerCase()] || 'application/octet-stream',
+      'Access-Control-Allow-Origin': '*'
+    });
     fs.createReadStream(filePath).pipe(res);
   } catch (err) {
     sendErr(res, 500, err.message);
   }
 });
 
-server.listen(PORT, () => {
-  console.log(`SIDESA Node server running at http://localhost:${PORT}/`);
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`==========================================================`);
+  console.log(`  SIDESA Web Server berjalan di:`);
+  console.log(`  - Local:          http://localhost:${PORT}/`);
+  console.log(`  - Portal Warga:   http://localhost:${PORT}/index.html`);
+  console.log(`  - Portal Petugas: http://localhost:${PORT}/petugas.html`);
+  console.log(`==========================================================`);
 });
